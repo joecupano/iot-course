@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+# iot-entrypoint — PID 1 of the IoT management container.
+#  1. FIPS power-up: run `openssl fipsinstall` (module integrity HMAC + KATs),
+#     then refuse to continue unless the pinned FIPS provider is the active one
+#     and non-approved algorithms are refused.
+#  2. First start: create keys and CA database on the host-trusted volume.
+#  3. Wait until the offline root has signed the intermediate (iotctl import-ca).
+#  4. Ensure broker/registrar certs and CRL are current, then supervise
+#     Mosquitto and the registrar, plus housekeeping (CRL refresh, token expiry).
+set -Eeuo pipefail
+umask 027
+# shellcheck source=/dev/null
+source /usr/local/lib/iot/common.sh
+trap 'die "entrypoint failed at line $LINENO: $BASH_COMMAND"' ERR
+
+MODULESDIR=$(OPENSSL_CONF=/dev/null openssl version -m | sed -E 's/.*"(.*)"/\1/')
+
+fips_power_up() {
+  install -d -m 0755 /run/fips
+  [[ -r $MODULESDIR/fips.so ]] || die "FIPS provider not found at $MODULESDIR/fips.so"
+  # Image-build integrity record of the module binary (defence in depth; the
+  # module also verifies its own HMAC during fipsinstall and at every load).
+  echo "$(cat /usr/local/lib/iot/fips.so.sha256)  $MODULESDIR/fips.so" | sha256sum -c --quiet \
+    || die "fips.so does not match the hash recorded at image build"
+  OPENSSL_CONF=/dev/null openssl fipsinstall -module "$MODULESDIR/fips.so" \
+    -out /run/fips/fipsmodule.cnf >/run/fips/fipsinstall.log 2>&1 \
+    || { cat /run/fips/fipsinstall.log >&2; die "FIPS self-tests FAILED — refusing to start"; }
+  chmod 0644 /run/fips/fipsmodule.cnf
+
+  local provs ver
+  provs=$(openssl list -providers 2>&1)
+  ver=$(awk '/OpenSSL FIPS Provider/{f=1} f&&/version:/{print $2; exit}' <<<"$provs")
+  [[ $ver == "$FIPS_PROVIDER_VERSION" ]] || die "active FIPS provider is '$ver', expected $FIPS_PROVIDER_VERSION"
+  grep -A3 'OpenSSL FIPS Provider' <<<"$provs" | grep -q 'status: active' || die "FIPS provider not active"
+  grep -q 'OpenSSL Default Provider' <<<"$provs" && die "default provider must not be loaded"
+  if printf x | openssl md5 >/dev/null 2>&1; then die "MD5 available — not running FIPS-only"; fi
+  log "FIPS: OpenSSL FIPS Provider $ver active (CMVP cert ${FIPS_CMVP_CERT:-?}, FIPS ${FIPS_STANDARD:-?}); self-tests passed; non-approved algorithms refused"
+}
+
+init_state() {
+  install -d -m 0755 -o root -g root      "$STATE" "$CA" "$PUBLIC"
+  install -d -m 0700 -o registrar -g registrar "$INT" "$INT/private" "$INT/newcerts"
+  install -d -m 0750 -o root -g mosquitto "$BROKER"
+  install -d -m 0750 -o registrar -g registrar "$REG"
+  install -d -m 0755 -o root -g root      "$SSHCA"
+  install -d -m 0700 -o registrar -g registrar "$DB" "$DB/tokens" "$DB/pending" "$DB/approved" "$DB/issued"
+  install -d -m 0750 -o mosquitto -g mosquitto "$STATE/mosquitto"
+  install -d -m 0755 -o root -g root      "$EXPORT" "$EXPORT/bundles"
+  [[ -e $LOCK ]] || install -m 0600 -o registrar -g registrar /dev/null "$LOCK"
+
+  if [[ ! -e $INT/private/intermediate.key ]]; then
+    log "first start: generating intermediate CA key (P-256) and CSR"
+    as_reg openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$INT/private/intermediate.key"
+    chmod 0400 "$INT/private/intermediate.key"
+    as_reg openssl req -new -key "$INT/private/intermediate.key" \
+      -subj "/O=IoT Lab/CN=IoT Intermediate CA ($BROKER_FQDN)" -out "$INT/intermediate.csr"
+    as_reg touch "$INT/index.txt"
+    as_reg sh -c "echo 1000 > '$INT/crlnumber'"
+  fi
+  if [[ ! -e $BROKER/broker.key ]]; then
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BROKER/broker.key"
+    chown root:mosquitto "$BROKER/broker.key"; chmod 0640 "$BROKER/broker.key"
+  fi
+  if [[ ! -e $REG/registrar.key ]]; then
+    as_reg openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$REG/registrar.key"
+    chmod 0400 "$REG/registrar.key"
+  fi
+  # SSH CAs are ECDSA P-256 and are used only through sshcert.py (FIPS provider).
+  if [[ ! -e $SSHCA/host_ca.pem ]]; then
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$SSHCA/host_ca.pem"
+    chown registrar:registrar "$SSHCA/host_ca.pem"; chmod 0400 "$SSHCA/host_ca.pem"
+  fi
+  if [[ ! -e $SSHCA/user_ca.pem ]]; then
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$SSHCA/user_ca.pem"
+    chmod 0400 "$SSHCA/user_ca.pem"
+  fi
+  python3 /usr/local/lib/iot/sshcert.py pubkey --key "$SSHCA/host_ca.pem" --comment "iot-ssh-host-ca" >"$PUBLIC/ssh_host_ca.pub"
+  python3 /usr/local/lib/iot/sshcert.py pubkey --key "$SSHCA/user_ca.pem" --comment "iot-ssh-user-ca" >"$PUBLIC/ssh_user_ca.pub"
+  chmod 0644 "$PUBLIC"/*.pub
+
+  if [[ ! -e $BROKER/device_acl ]]; then
+    install -m 0600 -o mosquitto -g mosquitto /usr/local/lib/iot/device_acl.template "$BROKER/device_acl"
+  fi
+
+  # CA configuration is regenerated each start so settings follow the env file.
+  cat >"$CA_CNF" <<EOF
+# Generated by iot-entrypoint. OpenSSL 'ca' runs as user 'registrar'.
+[ ca ]
+default_ca = iot_intermediate
+
+[ iot_intermediate ]
+dir              = $INT
+database         = \$dir/index.txt
+new_certs_dir    = \$dir/newcerts
+certificate      = \$dir/intermediate.crt
+private_key      = \$dir/private/intermediate.key
+crlnumber        = \$dir/crlnumber
+rand_serial      = yes
+default_md       = sha256
+default_days     = $DEVICE_CERT_DAYS
+default_crl_days = $CRL_DAYS
+policy           = policy_cn_only
+unique_subject   = no
+copy_extensions  = none
+email_in_dn      = no
+preserve         = no
+
+[ policy_cn_only ]
+commonName = supplied
+
+[ ext_device ]
+basicConstraints       = critical,CA:FALSE
+keyUsage               = critical,digitalSignature
+extendedKeyUsage       = clientAuth
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid
+
+[ ext_client ]
+basicConstraints       = critical,CA:FALSE
+keyUsage               = critical,digitalSignature
+extendedKeyUsage       = clientAuth
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid
+
+[ ext_server ]
+basicConstraints       = critical,CA:FALSE
+keyUsage               = critical,digitalSignature
+extendedKeyUsage       = serverAuth
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid
+subjectAltName         = DNS:$BROKER_FQDN,IP:$BROKER_IP,DNS:localhost,IP:127.0.0.1
+
+[ crl_ext ]
+authorityKeyIdentifier = keyid
+EOF
+  chmod 0644 "$CA_CNF"
+}
+
+wait_for_intermediate() {
+  [[ -e $INT/intermediate.crt ]] && return 0
+  log "WAITING: intermediate CA not yet signed by the offline root."
+  log "  Intermediate CSR SHA-256: $(openssl req -in "$INT/intermediate.csr" -outform DER | sha256sum | cut -d' ' -f1)"
+  log "  On the host: sudo iotctl show-csr > intermediate.csr ; sign offline ; sudo iotctl import-ca root_ca.crt intermediate.crt"
+  until [[ -e $INT/intermediate.crt ]]; do sleep 5; done
+  log "intermediate CA imported"
+}
+
+ensure_certs() {
+  if [[ ! -e $BROKER/broker_fullchain.pem ]] || (( $(cert_secs_left "$BROKER/broker_fullchain.pem") < 30*86400 )); then
+    issue_broker_cert
+  fi
+  if [[ ! -e $REG/registrar.crt ]] || (( $(cert_secs_left "$REG/registrar.crt") < 30*86400 )); then
+    issue_registrar_cert
+  fi
+  if [[ ! -e $CA/devices.crl ]] || (( $(crl_secs_left "$CA/devices.crl") < 7*86400 )); then
+    gen_crl
+  fi
+}
+
+render_broker_conf() {
+  install -d -m 0755 /run/mosquitto
+  sed -e "s/@BROKER_IP@/$BROKER_IP/g" -e "s#/etc/mosquitto/enroll_acl#/run/mosquitto/enroll_acl#" \
+    /etc/mosquitto/mosquitto.conf.tmpl >/run/mosquitto/mosquitto.conf
+  chmod 0644 /run/mosquitto/mosquitto.conf
+  # Mosquitto wants its ACL files owned by mosquitto and not world-readable.
+  install -m 0600 -o mosquitto -g mosquitto /etc/mosquitto/enroll_acl /run/mosquitto/enroll_acl
+  chown mosquitto:mosquitto "$BROKER/device_acl"; chmod 0600 "$BROKER/device_acl"
+}
+
+housekeeping() {   # runs hourly; a failure is logged, never fatal
+  trap - ERR
+  while sleep 3600; do
+    if (( $(crl_secs_left "$CA/devices.crl") < 7*86400 )); then
+      ( gen_crl && restart_broker ) || log "WARNING: CRL refresh failed"
+    fi
+    if (( $(cert_secs_left "$BROKER/broker_fullchain.pem") < 30*86400 )); then
+      ( issue_broker_cert && restart_broker ) || log "WARNING: broker cert renewal failed"
+    fi
+    /usr/local/sbin/iotctl expire-tokens || log "WARNING: token expiry failed"
+  done
+}
+
+supervise() {   # restart a service whenever it exits
+  local name=$1; shift
+  while true; do
+    "$@" || log "$name exited with status $?"
+    sleep 1
+  done
+}
+
+shutdown() { log "stopping"; kill 0 2>/dev/null || true; exit 0; }
+
+main() {
+  log "IoT management container starting (broker $BROKER_FQDN / $BROKER_IP)"
+  fips_power_up
+  init_state
+  wait_for_intermediate
+  ensure_certs
+  render_broker_conf
+  trap - ERR
+  trap shutdown TERM INT
+  supervise mosquitto mosquitto -c /run/mosquitto/mosquitto.conf &
+  sleep 2
+  supervise registrar setpriv --reuid=registrar --regid=registrar --init-groups -- \
+    /opt/iot/venv/bin/python /usr/local/lib/iot/registrar.py &
+  housekeeping &
+  touch /run/iot-ready
+  log "ready"
+  wait
+}
+
+main "$@"

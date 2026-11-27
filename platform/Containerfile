@@ -1,0 +1,81 @@
+# =============================================================================
+# IoT Management Server — FIPS container image
+#
+# Cryptographic module: OpenSSL FIPS Provider, built from the CMVP-validated
+# source release exactly as its Security Policy requires, loaded by the Ubuntu
+# 24.04 system OpenSSL 3.0 (supported: the provider is compatible with OpenSSL
+# 3.0 and later). Every crypto consumer in the image (Mosquitto TLS, Python
+# ssl, openssl CLI used for CA/HMAC/SSH-cert signing) uses that provider only.
+#
+# Select the module at build time:
+#   FIPS 140-3 (default, cert #4985, active to 2030-03-10):
+#     podman build -t iot-mgmt:fips-3.1.2 .
+#   FIPS 140-2 (cert #4282 — Historical since 2026-09-21; existing systems only):
+#     podman build --build-arg FIPS_PROVIDER_VERSION=3.0.9 \
+#       --build-arg FIPS_SRC_SHA256=eb1ab04781474360f77c318ab89d8c5a03abc38e63d65a603cabbf1b00a1dc90 \
+#       --build-arg FIPS_CMVP_CERT=4282 --build-arg FIPS_STANDARD=140-2 -t iot-mgmt:fips-3.0.9 .
+#   A future 140-3 module (e.g. 3.5.x once its certificate is issued) is the
+#   same three build arguments; nothing else changes.
+# =============================================================================
+ARG UBUNTU=ubuntu:24.04
+
+# ---------- Stage 1: build the validated FIPS provider -----------------------
+FROM ${UBUNTU} AS fips-build
+ARG FIPS_PROVIDER_VERSION=3.1.2
+ARG FIPS_SRC_SHA256=a0ce69b8b97ea6a35b96875235aa453b966ba3cba8af2de23657d8b6767d6539
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential perl curl ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+# Source integrity: the tarball hash must match the value published for the
+# validated release (also listed in the module's Security Policy).
+RUN curl -fsSLO "https://github.com/openssl/openssl/releases/download/openssl-${FIPS_PROVIDER_VERSION}/openssl-${FIPS_PROVIDER_VERSION}.tar.gz" \
+ && echo "${FIPS_SRC_SHA256}  openssl-${FIPS_PROVIDER_VERSION}.tar.gz" | sha256sum -c - \
+ && tar xzf "openssl-${FIPS_PROVIDER_VERSION}.tar.gz"
+WORKDIR /src/openssl-${FIPS_PROVIDER_VERSION}
+# Build per the Security Policy: unmodified source, `./Configure enable-fips`.
+# Only providers/fips.so is taken from this build.
+RUN ./Configure enable-fips && make -j"$(nproc)" \
+ && cp providers/fips.so /fips.so && sha256sum /fips.so | cut -d' ' -f1 > /fips.so.sha256
+
+# ---------- Stage 2: runtime ---------------------------------------------------
+FROM ${UBUNTU}
+ARG FIPS_PROVIDER_VERSION=3.1.2
+ARG FIPS_CMVP_CERT=4985
+ARG FIPS_STANDARD=140-3
+LABEL org.opencontainers.image.title="iot-mgmt" \
+      org.opencontainers.image.description="IoT management server (Mosquitto + registrar + CA), FIPS-only OpenSSL" \
+      fips.module="OpenSSL FIPS Provider ${FIPS_PROVIDER_VERSION}" \
+      fips.cmvp.certificate="${FIPS_CMVP_CERT}" fips.standard="${FIPS_STANDARD}"
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      mosquitto openssl ca-certificates python3 python3-venv procps util-linux \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --home-dir /var/lib/iot/registrar --shell /usr/sbin/nologin registrar
+
+# paho-mqtt is pure Python (no bundled crypto); TLS goes through the system
+# libssl and therefore through the FIPS provider.
+RUN python3 -m venv /opt/iot/venv && /opt/iot/venv/bin/pip install --no-cache-dir 'paho-mqtt>=2,<3' \
+ && /opt/iot/venv/bin/pip uninstall -y pip
+
+COPY --from=fips-build /fips.so /tmp/fips.so
+COPY --from=fips-build /fips.so.sha256 /usr/local/lib/iot/fips.so.sha256
+RUN MODULESDIR="$(openssl version -m | sed -E 's/.*"(.*)"/\1/')" \
+ && install -m 0644 /tmp/fips.so "$MODULESDIR/fips.so" && rm /tmp/fips.so \
+ && rm -f "$MODULESDIR/legacy.so"
+
+COPY rootfs/ /
+RUN chmod 0755 /usr/local/sbin/iot-entrypoint /usr/local/sbin/iotctl /usr/local/sbin/offline-root \
+ && chmod 0644 /usr/local/lib/iot/*.py /usr/local/lib/iot/common.sh /usr/local/lib/iot/device_acl.template \
+               /etc/ssl/openssl-fips.cnf /etc/mosquitto/mosquitto.conf.tmpl /etc/mosquitto/enroll_acl \
+ && rm -f /etc/mosquitto/conf.d/*
+
+ENV OPENSSL_CONF=/etc/ssl/openssl-fips.cnf \
+    FIPS_PROVIDER_VERSION=${FIPS_PROVIDER_VERSION} \
+    FIPS_CMVP_CERT=${FIPS_CMVP_CERT} \
+    FIPS_STANDARD=${FIPS_STANDARD} \
+    PYTHONDONTWRITEBYTECODE=1
+
+VOLUME ["/var/lib/iot", "/var/lib/iot-export"]
+EXPOSE 8883 8884 8885
+HEALTHCHECK --interval=60s --timeout=10s --start-period=120s CMD ["/usr/local/sbin/iotctl", "health"]
+ENTRYPOINT ["/usr/local/sbin/iot-entrypoint"]

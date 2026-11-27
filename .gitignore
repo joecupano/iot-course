@@ -1,0 +1,27 @@
+# Local Claude Code context (kept out of the public repo)
+CLAUDE.md
+
+# Student/instructor working files — never commit
+iot-host.conf
+admin-keys/
+iot-bundles/
+root-ca/
+*.key
+*.pem
+*.p12
+enroll-token
+
+# Build artifacts and images
+iot-course.tar.gz
+*.tar
+*.img
+*.img.xz
+*.img.sha256
+providers/
+openssl-*/
+
+# Editor / OS noise
+__pycache__/
+.vscode/
+*.swp
+.DS_Store

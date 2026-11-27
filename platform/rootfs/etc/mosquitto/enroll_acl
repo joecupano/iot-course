@@ -1,0 +1,5 @@
+# Enrollment listener (8884). Rules before any 'user' line apply to anonymous
+# clients. Anyone may submit a request; only the registrar (on 8885) can publish
+# responses, and a request without a valid token HMAC is discarded.
+topic write enroll/+/csr
+topic read  enroll/+/cert

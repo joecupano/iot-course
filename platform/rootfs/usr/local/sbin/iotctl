@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# iotctl (container side) — IoT management operations.
+# Invoked by the host wrapper: podman exec -i -e IOT_ACTOR=<admin> iot-mgmt iotctl ...
+set -Eeuo pipefail
+umask 027
+# shellcheck source=/dev/null
+source /usr/local/lib/iot/common.sh
+ACTOR="${IOT_ACTOR:-root}"
+SSHCERT=/usr/local/lib/iot/sshcert.py
+
+say() { log "[$ACTOR] $*"; }
+valid_id() { [[ ${1:-} =~ $ID_RE ]] || die "invalid device id '${1:-}' (expected dev-<8 hex>)"; }
+valid_user() { [[ ${1:-} =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "invalid username '${1:-}'"; }
+has_valid_cert() { awk -F'\t' -v cn="/CN=$1" '$1=="V" && $6==cn {f=1} END{exit !f}' "$INT/index.txt"; }
+
+cmd_show_csr() { cat "$INT/intermediate.csr"; }
+
+cmd_import_ca() {   # <root.crt> <intermediate.crt>  (paths inside the container)
+  local root=${1:?root cert path} inter=${2:?intermediate cert path}
+  [[ -e $INT/intermediate.crt ]] && die "intermediate already imported"
+  openssl verify -x509_strict -CAfile "$root" "$inter" >/dev/null || die "intermediate does not chain to root"
+  [[ $(openssl x509 -in "$inter" -noout -pubkey) == $(openssl pkey -in "$INT/private/intermediate.key" -pubout) ]] \
+    || die "intermediate certificate does not match the container's intermediate key"
+  openssl x509 -in "$inter" -noout -ext basicConstraints | grep -q 'CA:TRUE' || die "not a CA certificate"
+  install -m 0644 "$root" "$PUBLIC/root_ca.crt"
+  cat "$inter" "$root" >"$CA/ca_chain.crt"; chmod 0644 "$CA/ca_chain.crt"
+  install -m 0444 -o registrar -g registrar "$inter" "$INT/intermediate.crt"   # entrypoint proceeds
+  say "intermediate CA imported: $(openssl x509 -in "$inter" -noout -subject -enddate | tr '\n' ' ')"
+}
+
+cmd_provision() {
+  local id=${1:-}; valid_id "$id"
+  [[ -e $DB/tokens/$id.json ]] && die "$id already has an outstanding token"
+  has_valid_cert "$id" && die "$id already has a valid certificate"
+  local token now exp b
+  token=$(openssl rand -hex 32)                  # FIPS DRBG
+  now=$(date +%s); exp=$(( now + TOKEN_TTL_DAYS*86400 ))
+  printf '{"token":"%s","created":%s,"expires":%s,"by":"%s"}\n' "$token" "$now" "$exp" "$ACTOR" \
+    >"$DB/tokens/$id.json"
+  chown registrar:registrar "$DB/tokens/$id.json"; chmod 0600 "$DB/tokens/$id.json"
+
+  b=$EXPORT/bundles/$id; rm -rf "$b"; install -d -m 0700 "$b"
+  printf '%s\n' "$id"    >"$b/device-id"
+  printf '%s\n' "$token" >"$b/enroll-token"
+  cp "$PUBLIC/root_ca.crt" "$PUBLIC/ssh_user_ca.pub" "$b/"
+  printf 'BROKER_FQDN=%s\nBROKER_IP=%s\nENROLL_PORT=8884\nMQTT_PORT=8883\n' "$BROKER_FQDN" "$BROKER_IP" >"$b/broker.conf"
+  chmod 0600 "$b"/*
+  say "provisioned $id (token expires $(date -u -d "@$exp" +%Y-%m-%dT%H:%M:%SZ))"
+  echo "BUNDLE=$b"
+}
+
+cmd_unprovision() {
+  local id=${1:-}; valid_id "$id"
+  rm -f "$DB/tokens/$id.json" "$DB/pending/$id.json"; rm -rf "${EXPORT:?}/bundles/$id"
+  say "unprovisioned $id"
+}
+
+cmd_pending() {
+  local f id
+  for f in "$DB"/pending/*.json; do
+    [[ -e $f ]] || continue
+    id=$(basename "$f" .json)
+    printf '%-14s received %s  CSR key %s\n' "$id" \
+      "$(date -u -d "@$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["received"])' "$f")" +%FT%TZ)" \
+      "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["csr"])' "$f" \
+         | openssl req -noout -pubkey | openssl pkey -pubin -outform DER | sha256sum | cut -c1-16)"
+  done
+}
+
+cmd_approve() {
+  local id=${1:-}; valid_id "$id"
+  [[ -e $DB/pending/$id.json ]] || die "no pending request for $id"
+  install -m 0600 -o registrar -g registrar /dev/null "$DB/approved/$id"
+  say "approved enrollment of $id"
+}
+
+cmd_reject() {
+  local id=${1:-}; valid_id "$id"
+  rm -f "$DB/pending/$id.json" "$DB/tokens/$id.json"
+  say "rejected enrollment of $id; token destroyed (re-provision to retry)"
+}
+
+cmd_list() {
+  echo "== Outstanding enrollment tokens =="
+  local f; for f in "$DB"/tokens/*.json; do [[ -e $f ]] || continue
+    printf '  %-14s expires %s\n' "$(basename "$f" .json)" \
+      "$(date -u -d "@$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["expires"])' "$f")" +%FT%TZ)"; done
+  echo "== Pending approval =="; cmd_pending | sed 's/^/  /'
+  echo "== Valid device certificates =="
+  awk -F'\t' '$1=="V" && $6 ~ /^\/CN=dev-/ {sub("/CN=","",$6); printf "  %-14s serial %s expires %s\n",$6,$4,$2}' "$INT/index.txt"
+  echo "== Revoked =="
+  awk -F'\t' '$1=="R" {sub("/CN=","",$6); printf "  %-14s serial %s\n",$6,$4}' "$INT/index.txt"
+}
+
+cmd_revoke() {
+  local id=${1:-} reason=${2:-keyCompromise} s found=0; valid_id "$id"
+  [[ $reason =~ ^(unspecified|keyCompromise|affiliationChanged|superseded|cessationOfOperation)$ ]] \
+    || die "reason must be unspecified|keyCompromise|affiliationChanged|superseded|cessationOfOperation"
+  while read -r s; do
+    [[ -n $s ]] || continue
+    flock "$LOCK" setpriv --reuid=registrar --regid=registrar --init-groups -- \
+      openssl ca -config "$CA_CNF" -revoke "$INT/newcerts/$s.pem" -crl_reason "$reason" 2>/dev/null
+    say "revoked $id serial $s ($reason)"; found=1
+  done < <(awk -F'\t' -v cn="/CN=$id" '$1=="V" && $6==cn {print $4}' "$INT/index.txt")
+  (( found )) || die "no valid certificates found for $id"
+  rm -f "$DB/tokens/$id.json" "$DB/pending/$id.json"
+  gen_crl; restart_broker
+  say "broker restarted; revoked device is disconnected and cannot reconnect"
+}
+
+cmd_gen_crl() { gen_crl; restart_broker; }
+
+# Operator MQTT client cert: CSR on stdin (key generated on the host by the
+# admin), cert on stdout.
+cmd_operator_cert() {
+  local u=${1:-}; valid_user "$u"
+  local csr crt; csr=$(mktemp); crt=$(mktemp)
+  head -c 16384 >"$csr"
+  openssl req -in "$csr" -noout -verify >/dev/null 2>&1 || die "operator CSR signature invalid"
+  [[ $(openssl req -in "$csr" -noout -subject -nameopt RFC2253) == "subject=CN=op-$u" ]] || die "CSR subject must be CN=op-$u"
+  ca_sign ext_client "$OPERATOR_CERT_DAYS" "$csr" >"$crt"
+  if ! grep -qx "user op-$u" "$BROKER/device_acl"; then
+    printf '\nuser op-%s\ntopic readwrite tunnel/#\ntopic read devices/#\ntopic write cmd/#\n' "$u" >>"$BROKER/device_acl"
+    reload_broker
+  fi
+  cat "$crt"; rm -f "$csr" "$crt"
+  say "issued operator MQTT cert op-$u ($OPERATOR_CERT_DAYS days)" >&2
+}
+
+# SSH user cert: admin's ECDSA P-256 public key on stdin, cert on stdout.
+cmd_ssh_cert() {
+  local u=${1:-}; valid_user "$u"
+  python3 "$SSHCERT" sign --ca "$SSHCA/user_ca.pem" --type user \
+    --id "$u@iot-mgmt-$(date -u +%Y%m%dT%H%M%SZ)" --principals iotadmin --validity 8h \
+    --option permit-pty --pub -
+  say "issued 8h SSH user certificate for $u (principal iotadmin)" >&2
+}
+
+cmd_public() { cat "$PUBLIC/${1:?file}" ; }   # root_ca.crt | ssh_user_ca.pub | ssh_host_ca.pub
+
+cmd_expire_tokens() {
+  local f now exp; now=$(date +%s)
+  for f in "$DB"/tokens/*.json; do
+    [[ -e $f ]] || continue
+    exp=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["expires"])' "$f")
+    if (( now > exp )); then
+      local id; id=$(basename "$f" .json)
+      rm -f "$f" "$DB/pending/$id.json"; rm -rf "${EXPORT:?}/bundles/$id"
+      say "expired unused enrollment token for $id"
+    fi
+  done
+}
+
+cmd_fips_status() {
+  openssl list -providers
+  grep -E 'INSTALL|PASS|FAIL' /run/fips/fipsinstall.log | tail -3
+  echo "CMVP certificate: ${FIPS_CMVP_CERT:-?} (FIPS ${FIPS_STANDARD:-?}), module ${FIPS_PROVIDER_VERSION:-?}"
+  if printf x | openssl md5 >/dev/null 2>&1; then echo "WARNING: MD5 available"; else echo "Non-approved algorithms refused: OK"; fi
+}
+
+cmd_status() {
+  cmd_fips_status | tail -2
+  printf 'mosquitto : %s\n' "$(pgrep -x mosquitto >/dev/null && echo running || echo DOWN)"
+  printf 'registrar : %s\n' "$(pgrep -f registrar.py >/dev/null && echo running || echo DOWN)"
+  [[ -e $INT/intermediate.crt ]] && echo "intermediate: $(openssl x509 -in "$INT/intermediate.crt" -noout -enddate)"
+  [[ -e $BROKER/broker_fullchain.pem ]] && echo "broker cert : $(openssl x509 -in "$BROKER/broker_fullchain.pem" -noout -enddate)"
+  [[ -e $CA/devices.crl ]] && echo "CRL         : $(openssl crl -in "$CA/devices.crl" -noout -nextupdate)"
+}
+
+cmd_health() {
+  [[ -e /run/iot-ready ]] || exit 1
+  pgrep -x mosquitto >/dev/null && pgrep -f registrar.py >/dev/null
+}
+
+usage() {
+  cat <<EOF
+iotctl (container) — normally run via the host wrapper
+  show-csr | import-ca <root> <inter>
+  provision <id> | unprovision <id> | pending | approve <id> | reject <id> | list
+  revoke <id> [reason] | gen-crl
+  operator-cert <user> < csr      ssh-cert <user> < pubkey
+  public <file> | fips-status | status | health | expire-tokens
+EOF
+}
+
+case "${1:-}" in
+  show-csr) cmd_show_csr;;           import-ca) shift; cmd_import_ca "$@";;
+  provision) shift; cmd_provision "$@";;  unprovision) shift; cmd_unprovision "$@";;
+  pending) cmd_pending;;             approve) shift; cmd_approve "$@";;
+  reject) shift; cmd_reject "$@";;   list) cmd_list;;
+  revoke) shift; cmd_revoke "$@";;   gen-crl) cmd_gen_crl;;
+  operator-cert) shift; cmd_operator_cert "$@";;  ssh-cert) shift; cmd_ssh_cert "$@";;
+  public) shift; cmd_public "$@";;   fips-status) cmd_fips_status;;
+  status) cmd_status;;               health) cmd_health;;
+  expire-tokens) cmd_expire_tokens;;
+  *) usage; exit 1;;
+esac

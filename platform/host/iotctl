@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# /usr/local/sbin/iotctl (HOST wrapper) — administrators run: sudo iotctl <cmd>
+# Translates admin requests into `podman exec` calls on the iot-mgmt container
+# and moves results into the calling admin's home directory.
+#
+# Admin-side keys (SSH key for device access, operator MQTT key) are generated
+# on this host by the admin; only public keys / CSRs enter the container.
+set -Eeuo pipefail
+umask 077
+CTR=iot-mgmt
+ACTOR="${SUDO_USER:-root}"
+[[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }
+[[ $ACTOR =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "bad user" >&2; exit 1; }
+HOME_DIR=$(getent passwd "$ACTOR" | cut -d: -f6)
+EXPORT_HOST=/srv/iot/export
+
+cx() { podman exec -i -e IOT_ACTOR="$ACTOR" "$CTR" iotctl "$@"; }
+as_admin() { setpriv --reuid="$ACTOR" --regid="$ACTOR" --init-groups -- "$@"; }
+logger -t iotctl -- "[$ACTOR] $*"
+
+case "${1:-}" in
+  ssh-cert)       # sign ~/.ssh/id_ecdsa_iot.pub for 8h device access
+    pub=$HOME_DIR/.ssh/id_ecdsa_iot.pub
+    [[ -r $pub ]] || { echo "Create it first:  ssh-keygen -t ecdsa -b 256 -f ~/.ssh/id_ecdsa_iot" >&2; exit 1; }
+    cx ssh-cert "$ACTOR" <"$pub" >"${pub%.pub}-cert.pub.tmp"
+    chown "$ACTOR:" "${pub%.pub}-cert.pub.tmp"; chmod 0644 "${pub%.pub}-cert.pub.tmp"
+    mv "${pub%.pub}-cert.pub.tmp" "${pub%.pub}-cert.pub"
+    echo "Wrote ${pub%.pub}-cert.pub (valid 8h)";;
+
+  add-operator)   # MQTT operator client cert for the SSH tunnel tooling
+    d=$HOME_DIR/.iot
+    install -d -m 0700 -o "$ACTOR" -g "$ACTOR" "$d"
+    [[ -e $d/operator.key ]] || as_admin sh -c "umask 077; openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out '$d/operator.key'"
+    as_admin openssl req -new -key "$d/operator.key" -subj "/CN=op-$ACTOR" \
+      | cx operator-cert "$ACTOR" >"$d/operator.crt.tmp"
+    cx public root_ca.crt >"$d/root_ca.crt"
+    chown "$ACTOR:" "$d/operator.crt.tmp" "$d/root_ca.crt"; chmod 0444 "$d/operator.crt.tmp" "$d/root_ca.crt"
+    mv "$d/operator.crt.tmp" "$d/operator.crt"
+    echo "Operator credentials in $d (connect to 127.0.0.1:8885)";;
+
+  provision)      # one-time token + SD-image bundle -> ~/iot-bundles/<id>
+    out=$(cx provision "${2:-}")
+    echo "$out" | grep -v '^BUNDLE='
+    id=${2}; src=$EXPORT_HOST/bundles/$id; dst=$HOME_DIR/iot-bundles/$id
+    install -d -m 0700 -o "$ACTOR" -g "$ACTOR" "$HOME_DIR/iot-bundles"
+    rm -rf "$dst"; mv "$src" "$dst"; chown -R "$ACTOR:" "$dst"
+    echo "Bundle: $dst  — copy into /etc/iot/ of the SD image, then delete it.";;
+
+  show-csr)       cx show-csr;;
+
+  import-ca)      # import-ca <root_ca.crt> <intermediate.crt>
+    [[ -r ${2:-} && -r ${3:-} ]] || { echo "usage: iotctl import-ca <root_ca.crt> <intermediate.crt>" >&2; exit 1; }
+    # The container root filesystem is read-only, so hand the files over
+    # through the export volume (a host bind mount) instead of `podman cp`.
+    install -d -m 0700 "$EXPORT_HOST/import"
+    install -m 0644 "$2" "$EXPORT_HOST/import/root_ca.crt"
+    install -m 0644 "$3" "$EXPORT_HOST/import/intermediate.crt"
+    rc=0; cx import-ca /var/lib/iot-export/import/root_ca.crt /var/lib/iot-export/import/intermediate.crt || rc=$?
+    rm -rf "${EXPORT_HOST:?}/import"; exit "$rc";;
+
+  known-hosts)    # line for operators' ~/.ssh/known_hosts
+    echo "@cert-authority dev-* $(cx public ssh_host_ca.pub)";;
+
+  logs)           journalctl -u iot-mgmt --no-pager -n "${2:-100}";;
+
+  pending|approve|reject|list|revoke|gen-crl|unprovision|status|fips-status)
+    cx "$@";;
+
+  *) cat <<EOF
+sudo iotctl <command>
+  provision <dev-id>        one-time token + SD bundle (~/iot-bundles/<id>)
+  pending | approve <id> | reject <id>
+  list | status | fips-status | logs [n]
+  revoke <dev-id> [reason]  | gen-crl | unprovision <dev-id>
+  ssh-cert                  8h SSH cert for ~/.ssh/id_ecdsa_iot.pub
+  add-operator              MQTT operator cert in ~/.iot/
+  known-hosts               @cert-authority line for device host certs
+  show-csr | import-ca <root_ca.crt> <intermediate.crt>   (initial setup)
+EOF
+     exit 1;;
+esac
