@@ -3,7 +3,7 @@
 # build-device-image.sh — Build the INSTRUCTOR's Raspberry Pi 4 golden image
 #                         offline, on a Linux workstation, without a Pi.
 #
-# Produces the same result as the Week 3 lab (Steps 2–9), scripted:
+# Produces the same result as the Module 3 lab (Steps 2–9), scripted:
 #   * Raspberry Pi OS Lite (64-bit), hash-verified, optionally fully upgraded
 #   * mosquitto-clients, jq, nftables
 #   * OpenSSL FIPS Provider built from the hash-verified, unmodified source
@@ -11,15 +11,15 @@
 #     (qemu user emulation on x86-64), only providers/fips.so kept
 #   * /etc/iot/{fips.so.sha256,fips.version,openssl-fips.cnf}, and
 #     iot-firstboot.sh with its two units (enabled) from the instructor's own
-#     copy in instructor/device/ — stand-alone, nothing shared with the class tree
+#     copy in instructor/device/ — stand-alone, nothing shared with the learner tree
 #   * identity phase run once as a self-test (FIPS KATs, provider version,
 #     MD5 refused), then everything it created is removed again
-#   * locked iotadmin account; the instructor's key-only login; Week 3 firewall
+#   * locked iotadmin account; the instructor's key-only login; Module 3 firewall
 #   * sealed: no device key, SSH host keys, machine-id, bundle, logs
 #   * build tools purged; pre-flight checklist enforced
 #
-# Differences from the student image (all deliberate):
-#   * instructor account with an SSH key instead of a student password account
+# Differences from the learner-built image (all deliberate):
+#   * instructor account with an SSH key instead of a learner password account
 #   * first-boot user wizard, cloud-init and Raspberry Pi OS's SSH host-key
 #     regeneration are disabled (a never-booted image would otherwise run them;
 #     the host-key job could delete the ECDSA key iot-identity creates)
@@ -98,7 +98,7 @@ grep -q '^ssh-ed25519 ' "$INSTRUCTOR_PUBKEY" \
 [[ $IMAGE_NAME =~ ^[A-Za-z0-9._-]+$ ]] || die "bad IMAGE_NAME"
 [[ -n $PIOS_IMAGE_FILE || -n $PIOS_IMAGE_URL ]] || die "set PIOS_IMAGE_URL or PIOS_IMAGE_FILE"
 [[ -z $PIOS_IMAGE_SHA256 || $PIOS_IMAGE_SHA256 =~ ^[0-9a-f]{64}$ ]] || die "PIOS_IMAGE_SHA256 must be 64 lowercase hex characters"
-[[ $FIPS_STANDARD == 140-2 ]] && warn "FIPS 140-2 module: on the CMVP Historical list since 2026-09-21 (classroom choice)"
+[[ $FIPS_STANDARD == 140-2 ]] && warn "FIPS 140-2 module: on the CMVP Historical list since 2026-09-21 (course choice for learning)"
 
 for t in losetup parted e2fsck resize2fs curl xz file sha256sum chroot mount umount; do
   command -v "$t" >/dev/null || die "missing host tool: $t"
@@ -262,7 +262,7 @@ fi
 file -b "$FIPS_SO" | grep -q 'ELF 64-bit.*ARM aarch64' || die "fips.so is not an arm64 shared object: $(file -b "$FIPS_SO")"
 FIPS_SO_SHA=$(sha256sum "$FIPS_SO" | cut -d' ' -f1)
 
-# Week 3 Step 4: install the module and record its fingerprint.
+# Module 3 Step 4: install the module and record its fingerprint.
 MODDIR=$(in_chroot sh -c 'OPENSSL_CONF=/dev/null openssl version -m' | sed -E 's/.*"(.*)"/\1/')
 [[ $MODDIR == /* ]] || die "could not determine the image's OpenSSL modules directory"
 install -m 0644 "$FIPS_SO" "$ROOT$MODDIR/fips.so"
@@ -338,7 +338,7 @@ in_chroot systemctl enable ssh.service >>"$BUILD_LOG" 2>&1
 # ------------------------------------------------------ 8. firewall (Step 8)
 cat >"$ROOT/etc/nftables.conf" <<EOF
 #!/usr/sbin/nft -f
-# Written by instructor/build-device-image.sh (same rules as Week 3 Step 8)
+# Written by instructor/build-device-image.sh (same rules as Module 3 Step 8)
 flush ruleset
 table inet filter {
   chain input {
@@ -402,7 +402,7 @@ IMG_SHA=$(cut -d' ' -f1 "$OUT_DIR/$IMAGE_NAME.img.sha256")
 cat >"$OUT_DIR/$IMAGE_NAME.IMAGE-INFO.txt" <<EOF
 Image:            $IMAGE_NAME.img
 SHA-256:          $IMG_SHA
-Purpose:          INSTRUCTOR development image — not for student use
+Purpose:          COURSE AUTHOR development image — not for learner use
 Created by:       ${SUDO_USER:-root} with instructor/build-device-image.sh
 Date:             $(date -u +%FT%TZ)
 Base image:       $(basename "$SRC_IMG")  (SHA-256 $PIOS_IMAGE_SHA256)

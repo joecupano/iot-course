@@ -8,7 +8,7 @@
 PIOS_IMAGE_URL=https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2024-11-19/2024-11-19-raspios-bookworm-arm64-lite.img.xz
 PIOS_IMAGE_SHA256=
 #PIOS_IMAGE_FILE=/srv/images/2024-11-19-raspios-bookworm-arm64-lite.img.xz
-APT_UPGRADE=1                       # 1 = apt full-upgrade inside the image (Week 3 Step 2)
+APT_UPGRADE=1                       # 1 = apt full-upgrade inside the image (Module 3 Step 2)
 
 # --- FIPS module (default: FIPS 140-2, OpenSSL FIPS Provider 3.0.9, CMVP #4282) ---
 FIPS_PROVIDER_VERSION=3.0.9

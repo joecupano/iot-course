@@ -1,6 +1,6 @@
-# Week 3 Lecture — Building the IoT Device on a Raspberry Pi 4
+# Module 3 Lesson — Building the IoT Device on a Raspberry Pi 4
 
-> **Goal for this week:** understand what goes onto the device, what the FIPS module
+> **Goal for this module:** understand what goes onto the device, what the FIPS module
 > does (and does not) protect on a Pi, how the device behaves at every boot, and how
 > one "golden image" can produce many devices that each have their own identity.
 
@@ -125,7 +125,7 @@ flowchart LR
 | `iot-identity.service` | Every boot, early, before `ssh.service` | The FIPS self-test must run every boot, and the SSH host key must exist before `sshd` starts |
 | `iot-enroll.service` | Only until registration succeeds (`ConditionPathExists=!/etc/iot/enrolled`), retries every 60 s on failure | It may wait a long time (network, clock, operator approval) and must not block anything else |
 
-Week 4 walks through the enroll phase line by line.
+Module 4 walks through the enroll phase line by line.
 
 ---
 
@@ -166,8 +166,8 @@ flowchart LR
   G -->|clone| C3["SD card 3"] --> B3["copy bundle for dev-17f2aa40<br/>into bootfs/iot/"]
 ```
 
-Why the **boot partition**? It is formatted **FAT32**, which every laptop (Windows,
-macOS, Linux) can open without special tools. When you put the SD card in your laptop
+Why the **boot partition**? It is formatted **FAT32**, which every computer (Windows,
+macOS, Linux) can open without special tools. When you put the SD card in your computer
 it shows up as a drive called **`bootfs`**. On the Pi the same partition is mounted at
 `/boot/firmware`. The first-boot script picks up `/boot/firmware/iot/`, moves it into
 `/etc/iot/`, and deletes it from the boot partition.
@@ -182,14 +182,14 @@ it shows up as a drive called **`bootfs`**. On the Pi the same partition is moun
 
 | Measure | How | Why |
 |---------|-----|-----|
-| Inbound firewall | `nftables`: drop everything new except SSH from the lab network (pre-registration) and DHCP | Fewer doors |
+| Inbound firewall | `nftables`: drop everything new except SSH from your home network (pre-registration) and DHCP | Fewer doors |
 | SSH lock-down after registration | The script rebinds `sshd` to `127.0.0.1`, certificate-only, user `iotadmin` only | After registration, the only way in is the MQTT tunnel with an 8-hour certificate |
 | Locked service account | `iotadmin` has no password | No password to guess or reuse |
 | Minimal packages | Pi OS **Lite** (no desktop) | Less software means fewer vulnerabilities |
 
-> **Classroom note:** your own Pi user account (created when Pi OS was installed) stays
-> in the image so you can log in at the console for troubleshooting. In production you
-> would remove or lock interactive accounts.
+> **Home-lab note:** your own Pi user account (created with Raspberry Pi Imager when you
+> installed Pi OS) stays in the image so you can log in at the console for
+> troubleshooting. In production you would remove or lock interactive accounts.
 
 ---
 
@@ -205,7 +205,7 @@ it shows up as a drive called **`bootfs`**. On the Pi the same partition is moun
 Rules of thumb:
 
 - ⚠️ **`dd` overwrites whatever you point it at.** Triple-check the device name. Writing
-  to your laptop's own disk instead of the SD card would erase it.
+  to your computer's own disk instead of the SD card would erase it.
 - The destination card must be **at least as large** as the source card.
 - Always record the image's **SHA-256** and check it before writing copies. That is
   how you know your golden image was not changed or corrupted.

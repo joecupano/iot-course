@@ -1,14 +1,16 @@
-# Instructor environment
+# Course author environment (`instructor/`)
 
-Build scripts for the instructor's **own** management server and Raspberry Pi device
-image, used for lesson development and rehearsal. They are kept apart from class
-activities: nothing here touches a student VM, a student root CA or a student device.
+Build scripts for the course author's **own** management server and Raspberry Pi device
+image, used for lesson development and rehearsal. Learners do not need this directory,
+and it is left out of the learner package. (The name `instructor/` dates from when this
+was a classroom course.) The author's server and devices never share code, a PKI or a
+network range with the learner-facing material.
 
 **This directory is stand-alone.** It carries its own copy of the management platform
-(`platform/`) and device files (`device/`) and shares no code with the class tree. Copy
+(`platform/`) and device files (`device/`) and shares no code with the learner tree. Copy
 `instructor/` anywhere, alone, and it works. Change the copies here freely while
-developing a lesson; student material is unaffected until you port the change to the
-top-level `platform/` or `device/`. Students do these steps by hand in Weeks 2–4. These
+developing a lesson; learner material is unaffected until you port the change to the
+top-level `platform/` or `device/`. Learners do these steps by hand in Modules 2–4. These
 scripts automate them, add guard rails, and keep the instructor's PKI separate.
 
 ```
@@ -20,7 +22,7 @@ instructor/
 └── device/       instructor's own copy: iot-firstboot.sh, units, openssl-fips.cnf
 ```
 
-When it was created, the copies were identical to the class versions. To see how they
+When it was created, the copies were identical to the learner versions. To see how they
 have drifted (from the course root):
 
 ```bash
@@ -29,19 +31,19 @@ diff -r platform instructor/platform ; diff -r device instructor/device
 
 | File | Runs on | Does |
 |------|---------|------|
-| `setup-mgmt-server.sh` | Instructor's dedicated Ubuntu 24.04 VM | Week 2: host-setup, container build, **instructor root CA** ceremony, intermediate import, verification |
+| `setup-mgmt-server.sh` | Instructor's dedicated Ubuntu 24.04 VM | Module 2: host-setup, container build, **instructor root CA** ceremony, intermediate import, verification |
 | `instructor-server.conf.example` | — | Server settings (a superset of `instructor/platform/host/iot-host.conf.example`) |
-| `build-device-image.sh` | Linux workstation (x86-64 or arm64), no Pi needed | Week 3: Pi OS Lite + FIPS module + device files, self-test, sealed golden image |
+| `build-device-image.sh` | Linux workstation (x86-64 or arm64), no Pi needed | Module 3: Pi OS Lite + FIPS module + device files, self-test, sealed golden image |
 | `instructor-device.conf.example` | — | Image settings |
-| `write-device-card.sh` | Linux workstation with SD reader | Week 4: flash the image and put a bundle in `bootfs/iot/`, refusing system disks |
+| `write-device-card.sh` | Linux workstation with SD reader | Module 4: flash the image and put a bundle in `bootfs/iot/`, refusing system disks |
 
-## How it stays separate from the class
+## How it stays separate from the learner material
 
 ```mermaid
 flowchart LR
-  subgraph Class["Class activities"]
-    SV["Student VMs<br/>mgmt.iot.lan"] --- SR["Student root CAs"]
-    SD["Student Pis"] -->|enroll| SV
+  subgraph Class["Learner setup (as in the labs)"]
+    SV["Learner VM<br/>mgmt.iot.lan"] --- SR["Learner root CA"]
+    SD["Learner Pi"] -->|enroll| SV
   end
   subgraph Instr["Instructor (this directory)"]
     IV["Instructor VM<br/>mgmt-instructor.iot.lan"] --- IR["Instructor root CA<br/>(kept offline)"]
@@ -51,13 +53,13 @@ flowchart LR
 
 | Boundary | How |
 |----------|-----|
-| Code | Its own copies of `platform/` and `device/`; no file is shared with the class tree |
-| Machine | Its own dedicated VM. Never run it on a student VM or on a host shared with class servers |
-| Trust | Its own root CA. Bundles carry the instructor root, so an instructor Pi trusts only the instructor server and cannot enroll anywhere else. Student devices cannot enroll here because tokens exist only on the server that issued them |
-| Name | `BROKER_FQDN=mgmt-instructor.iot.lan` by default. The scripts warn if you use the classroom default `mgmt.iot.lan` or flash a bundle that points at it |
-| Network | Set `ADMIN_NET` to your workstation and `IOT_NET` to your bench VLAN. The defaults (each NIC's whole subnet) usually include every student |
-| Device access | The image has an instructor SSH login (key only) instead of a student password account. Pre-registration SSH is allowed only from `LAB_NET` |
-| Package | Leave this directory out of the student package: `tar --exclude=iot-course/instructor -czf iot-course.tar.gz iot-course` |
+| Code | Its own copies of `platform/` and `device/`; no file is shared with the learner tree |
+| Machine | Its own dedicated VM. Never reuse a VM you use to rehearse the learner labs |
+| Trust | Its own root CA. Bundles carry the instructor root, so an instructor Pi trusts only the instructor server and cannot enroll anywhere else. Devices from a learner-style setup cannot enroll here because tokens exist only on the server that issued them |
+| Name | `BROKER_FQDN=mgmt-instructor.iot.lan` by default. The scripts warn if you use the course default `mgmt.iot.lan` (what learners use) or flash a bundle that points at it |
+| Network | Set `ADMIN_NET` to your workstation and `IOT_NET` to your bench VLAN. The defaults (each NIC's whole subnet) include every machine on that network |
+| Device access | The image has an instructor SSH login (key only) instead of a learner password account. Pre-registration SSH is allowed only from `LAB_NET` |
+| Package | Leave this directory out of the learner package: `tar --exclude=iot-course/instructor -czf iot-course.tar.gz iot-course` |
 
 ---
 
@@ -81,14 +83,14 @@ What happens:
    and sets up admins, chrony and nftables. ⚠️ Afterwards sshd listens **only** on the
    `ADMIN_IF` address and only for `ADMIN_NET`.
 2. The root ceremony runs **interactively**. It uses the same image and `offline-root`
-   script as students, in a container with `--network none`. You set the root key
+   script as learners, in a container with `--network none`. You set the root key
    passphrase, compare the CSR SHA-256 (the script prints the expected value), and
    confirm signing. An existing root in `ROOT_CA_DIR` is reused.
 3. The intermediate is imported. The script waits until the container is healthy,
    prints `iotctl status`, and writes `/etc/iot-mgmt/instructor.info`, which records
    the broker name, IP, FIPS module and root fingerprint.
 
-`-n` stops after step 1 and prints the manual ceremony commands (the student flow).
+`-n` stops after step 1 and prints the manual ceremony commands (the learner flow).
 Re-running is safe: the image is rebuilt, `/srv/iot/state` is untouched, and the
 ceremony is skipped once the intermediate exists.
 
@@ -112,25 +114,25 @@ sudo ./build-device-image.sh -c instructor-device.conf
 ```
 
 Output in `out/`: `<name>.img`, `<name>.img.sha256` and `<name>.IMAGE-INFO.txt` (the
-Week 3 `IMAGE-INFO.txt`, filled in automatically). The full log is in `work/<name>.build.log`.
+Module 3 `IMAGE-INFO.txt`, filled in automatically). The full log is in `work/<name>.build.log`.
 
 | Step | Detail |
 |------|--------|
 | Base image | Downloaded and SHA-256-verified. Pin `PIOS_IMAGE_SHA256`; if it is empty, the script uses the `.sha256` published next to the image and warns |
 | Packages | `apt full-upgrade` (`APT_UPGRADE=1`), then `mosquitto-clients jq nftables` |
 | FIPS module | Verified source tarball, fresh extraction, `./Configure enable-fips && make` **natively for arm64 inside the image** (Security Policy procedure, not a cross-compile). Only `fips.so` is kept. Build tools are installed only for the build and then purged by exact package diff |
-| Device files | `instructor/device/` files installed as in Week 3 Step 5; both units enabled |
+| Device files | `instructor/device/` files installed as in Module 3 Step 5; both units enabled |
 | Self-test | Runs `iot-firstboot.sh identity` in the image (fipsinstall KATs, provider version, MD5 refused), then a tamper test (wrong recorded hash must fail closed) |
 | Accounts | `iotadmin` (locked); `INSTRUCTOR_USER` with your key, passwordless sudo, password locked; Pi OS placeholder `pi` locked |
-| Firewall | Week 3 Step 8 ruleset with `LAB_NET` |
-| Seal | Week 3 Step 9, then the pre-flight checklist is **enforced** (the build fails if any item fails) |
+| Firewall | Module 3 Step 8 ruleset with `LAB_NET` |
+| Seal | Module 3 Step 9, then the pre-flight checklist is **enforced** (the build fails if any item fails) |
 
 ⏱️ The emulated FIPS build takes 30–90 minutes. To skip it, set `FIPS_SO_PREBUILT` to a
 `fips.so` built on a real Pi from the unmodified source; the arm64 ELF type is checked.
 Downloads and the build tree are kept in `work/` between runs.
 
-**Differences from a student-built image (deliberate):** a never-booted Pi OS image would
-run three first-boot jobs that a student's already-booted Pi has finished. The script
+**Differences from a learner-built image (deliberate):** a never-booted Pi OS image would
+run three first-boot jobs that a learner's already-booted Pi has finished. The script
 disables all three:
 
 - `userconfig.service`: the console wizard would block boot waiting for a new user.
@@ -156,7 +158,7 @@ refuses disks smaller than the image. You must type the device name to confirm. 
 shreds the local bundle once it is on the card. Then boot the Pi, run
 `sudo iotctl pending`, compare the fingerprint, and run `sudo iotctl approve <id>`.
 
-`-b` can be left out to flash a blank card (for example for Week 4 Experiment A).
+`-b` can be left out to flash a blank card (for example for Module 4 Experiment A).
 
 ---
 
@@ -176,9 +178,9 @@ shreds the local bundle once it is on the card. Then boot the Pi, run
 
 ## Checklist
 
-- [ ] The instructor VM is dedicated, separate from student VMs, and `ADMIN_NET` / `IOT_NET` are narrow.
+- [ ] The instructor VM is dedicated, separate from any learner rehearsal VM, and `ADMIN_NET` / `IOT_NET` are narrow.
 - [ ] `BROKER_FQDN` is not `mgmt.iot.lan`; `/etc/iot-mgmt/instructor.info` exists.
 - [ ] The instructor root CA is on offline media and removed from the VM; the passphrase is stored safely.
 - [ ] The image build passed the self-test, tamper test and pre-flight checklist; `IMAGE-INFO.txt` is kept with the image.
-- [ ] This directory is excluded from the student `iot-course.tar.gz`.
-- [ ] Lesson changes made in `instructor/platform` or `instructor/device` that are meant for students have been ported to the top-level copies.
+- [ ] This directory is excluded from the learner `iot-course.tar.gz`.
+- [ ] Lesson changes made in `instructor/platform` or `instructor/device` that are meant for learners have been ported to the top-level copies.

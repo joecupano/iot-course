@@ -1,26 +1,28 @@
-# Week 1 Lecture — Welcome to Secure IoT Device Management
+# Module 1 Lesson — Welcome to Secure IoT Device Management
 
-> **Goal for this week:** understand *why* IoT devices need to be managed, learn the
-> security ideas we will use all course, and see the big picture of the system we
-> are going to build together.
+> **Goal for this module:** understand *why* IoT devices need to be managed, learn the
+> security ideas we will use all course, and see the big picture of the system you
+> are going to build.
 
 ---
 
 ## 1. What we are building (and why it matters)
 
-Over four weeks you will build a small but **real** IoT management system:
+Over four self-paced modules you will build a small but **real** IoT management system
+in your own home lab:
 
-| Week | Lecture | Lab |
-|------|---------|-----|
+| Module | Lesson | Lab |
+|--------|--------|-----|
 | 1 | Concepts and architecture (this document) | Reading and research with online references |
-| 2 | The management platform and its workflows | Build the management container on your dedicated Ubuntu VM |
+| 2 | The management platform and its workflows | Create an Ubuntu 24.04 Server VM and build the management station on it |
 | 3 | Building the IoT device on a Raspberry Pi 4 | Prepare a Pi 4 and turn it into a reusable "golden image" |
 | 4 | First-time registration, step by step | Clone the image and register a new device |
 
-At the end of Week 4 you will have:
+At the end of Module 4 you will have:
 
-- A **management station**: a dedicated Ubuntu 24.04 virtual machine (VM) running a hardened container that
-  acts as the "headquarters" for your devices.
+- A **management station**: an Ubuntu 24.04 Server virtual machine (VM) that you create
+  on your own computer, running a hardened container that acts as the "headquarters"
+  for your devices.
 - A **Raspberry Pi 4 IoT device** that proves who it is with a certificate, talks
   only over encrypted connections, and can be managed remotely.
 - A **golden image** you can copy onto as many SD cards as you like, where every copy
@@ -30,6 +32,41 @@ The same ideas are used by companies managing thousands of smart meters, medical
 devices, factory sensors, and traffic cameras. The tools are different sizes; the
 principles are identical.
 
+### How this self-study course works
+
+| Habit | Why |
+|-------|-----|
+| **Work in order.** Each module's lab builds on the previous one. | Module 4 needs the server from Module 2 and the image from Module 3 |
+| **Read the lesson, then do the lab.** | The lab assumes you know *why* each step exists |
+| **Keep a lab notebook** (one markdown file per module, for example `module02-notes.md`). Paste every output marked 📸 and write your answer to every ❓ question. | When something breaks in Module 4, your Module 2 notes are how you find out what changed |
+| **Answer first, then check.** Each module folder has an `answers.md`. | Explaining something in your own words is how you find the gaps in your understanding |
+| **Take VM snapshots** at the points the labs suggest. | A bad firewall rule or a typo costs you a snapshot restore, not an evening |
+
+There is no deadline. A comfortable pace is one module per week, but go as fast or as
+slowly as you like.
+
+### Your home lab
+
+Everything runs on your own equipment, on your ordinary home network:
+
+```mermaid
+flowchart LR
+  NET(("Internet")) --- R["Home router<br/>DHCP, e.g. 192.168.1.1"]
+  subgraph PC["Your computer (runs the hypervisor)"]
+    YOU["You: terminal, SSH"]
+    VM["Ubuntu 24.04 Server VM<br/>management station<br/>bridged network, e.g. 192.168.1.50"]
+  end
+  R ---|"Ethernet or Wi-Fi"| PC
+  R ---|"Ethernet cable"| PI["Raspberry Pi 4<br/>IoT device"]
+```
+
+- The VM uses **bridged networking**, so it gets its own address on your home network,
+  just like a real server would. The Pi can reach it directly.
+- The Pi connects with its **Ethernet port** to your router (or a switch plugged into
+  the router). We do not use Wi-Fi on the Pi in this course.
+- You are the administrator. You will SSH from your computer into the VM, and (before
+  it registers) into the Pi.
+
 ---
 
 ## 2. What is IoT, and why "management"?
@@ -37,7 +74,7 @@ principles are identical.
 **IoT (Internet of Things)** means ordinary objects with a small computer and a network
 connection: thermostats, door locks, cameras, sensors, vending machines, tractors.
 
-One device is easy. Imagine a school district with **2,000** temperature sensors:
+One device is easy. Imagine a city water utility with **2,000** pressure sensors:
 
 - How do you know which sensors exist, and where? *(inventory)*
 - How does the server know a message really came from sensor #1417 and not from an
@@ -53,7 +90,7 @@ Doing all of that safely and repeatably is **IoT device management**.
 ### The device lifecycle
 
 Every managed device goes through the same life story. Memorize this picture; we will
-come back to it every week.
+come back to it in every module.
 
 ```mermaid
 flowchart LR
@@ -64,7 +101,7 @@ flowchart LR
   O --> X["RETIRE / REVOKE<br/>remove its access<br/>(stolen? broken? replaced?)"]
 ```
 
-| Stage | In our system | Week |
+| Stage | In our system | Module |
 |-------|---------------|------|
 | Provision | Golden image plus a one-time "bundle" for each device | 3, 4 |
 | Register | The first-boot script trades a one-time token for a certificate | 4 |
@@ -232,10 +269,10 @@ Key ideas:
 |---|---|---|
 | Status today | **Historical** since **21 September 2026**. Allowed only for *existing* systems | **Current**. Required for *new* systems |
 | Our module | OpenSSL FIPS Provider **3.0.9** (certificate #4282) | OpenSSL FIPS Provider **3.1.2** (certificate #4985) |
-| Where we use it | Raspberry Pi 4 devices (learning platform) | The management station |
+| Where we use it | Raspberry Pi 4 devices (your home lab) | The management station |
 
 **Our plan:** the management station runs FIPS 140-3 from day one. The Raspberry Pi 4
-devices use the FIPS 140-2 module so we can learn the full process on hardware we have.
+devices use the FIPS 140-2 module so you can learn the full process on affordable hardware.
 When we add **Raspberry Pi 5** devices, they will use the 140-3 module. The switch is
 literally a different version number in the build, and the rest of the system does not
 change.
@@ -253,7 +290,7 @@ change.
 flowchart TB
   ROOT["Offline Root CA<br/>(air-gapped)"]
   ADMIN["Administrator<br/>(you)"]
-  subgraph HOST["MANAGEMENT STATION (dedicated Ubuntu 24.04 VM, trusted)"]
+  subgraph HOST["MANAGEMENT STATION (Ubuntu 24.04 Server VM, trusted)"]
     STATE[("/srv/iot/state<br/>keys, CA database, tokens<br/>(stored on the VM's disk)")]
     subgraph CTR["iot-mgmt CONTAINER (FIPS 140-3 OpenSSL only)"]
       MQ["Mosquitto broker<br/>:8884 enrollment (TLS)<br/>:8883 devices (mutual TLS)<br/>:8885 local admin (mTLS)"]
@@ -301,7 +338,7 @@ flowchart TB
 
 ## 11. Vocabulary checklist
 
-Make sure you can explain each of these in one sentence before Week 2:
+Make sure you can explain each of these in one sentence before Module 2:
 
 `IoT` · `device lifecycle` · `provisioning` · `identity` · `authentication` ·
 `authorization` · `hash` · `HMAC` · `public key` · `private key` · `digital signature` ·
@@ -311,8 +348,9 @@ Make sure you can explain each of these in one sentence before Week 2:
 
 ---
 
-## 12. Next week
+## 12. Next module
 
 We open up the management platform: what runs inside the container, where the data
 lives, and the step-by-step workflows (bootstrap, provision, register, renew, revoke).
-In the lab you will **build it yourself** on your management VM.
+In the lab you will **create your Ubuntu 24.04 Server VM** and build the management
+station on it yourself.

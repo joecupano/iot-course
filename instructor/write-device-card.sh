@@ -3,7 +3,7 @@
 # write-device-card.sh — Flash the instructor device image to an SD card and,
 #                        optionally, place a provisioning bundle on it.
 #
-# Same result as Week 4 (clone the golden image, copy the bundle into the
+# Same result as Module 4 (clone the golden image, copy the bundle into the
 # boot partition folder iot/), with guard rails against writing to the wrong disk.
 # Stand-alone: needs no other files from the course tree.
 #
@@ -49,7 +49,7 @@ if [[ -n $BUNDLE ]]; then
   BUNDLE_FQDN=$(sed -n 's/^BROKER_FQDN=\([A-Za-z0-9.-]*\)$/\1/p' "$BUNDLE/broker.conf")
   BUNDLE_IP=$(sed -n 's/^BROKER_IP=\([0-9.]*\)$/\1/p' "$BUNDLE/broker.conf")
   log "Bundle $BUNDLE_ID → $BUNDLE_FQDN ($BUNDLE_IP)"
-  [[ $BUNDLE_FQDN == mgmt.iot.lan ]] && warn "bundle points at the CLASSROOM default name mgmt.iot.lan — is this a student server's bundle?"
+  [[ $BUNDLE_FQDN == mgmt.iot.lan ]] && warn "bundle points at the COURSE default name mgmt.iot.lan — is this a learner-style server's bundle?"
 fi
 
 # ------------------------------------------------------------ image hash

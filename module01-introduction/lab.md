@@ -1,17 +1,22 @@
-# Week 1 Lab — Research and Reinforcement
+# Module 1 Lab — Research and Reinforcement
 
 > **Type:** reading and research (no equipment needed)
 > **Time:** about 2 hours
-> **Deliverable:** your answers to the *Guided questions* plus the *Reflection* (Part D),
-> submitted as one markdown file named `week01-<yourname>.md`.
+> **Keep:** your answers to the *Guided questions* and the *Reflection* (Part F) in your
+> lab notebook, `module01-notes.md`.
+> **Check:** [answers.md](answers.md), *after* you have written your own answers.
 
-This week you build the background knowledge that the rest of the course depends on.
+In this module you build the background knowledge that the rest of the course depends on.
 For each topic, read or watch the resources, then answer the guided questions **in your
-own words**. Copying sentences from the sources does not count. Explaining things is
-how you prove you understand them.
+own words**. Copying sentences from the sources does not help you. Explaining things is
+how you find out whether you really understand them.
 
-> **Teacher note:** resource 4 contains some mild informal language. Preview it, or skip
-> it and use resources 1–3 for that topic.
+> **Note:** resource 4 in Part B contains some mild informal language. If you prefer,
+> skip it and use resources 1–3 for that topic.
+
+While you read, it is a good time to check the equipment list in the
+[course README](../README.md#equipment). You need the computer and the Raspberry Pi
+from Module 2 onwards.
 
 ---
 
@@ -26,7 +31,7 @@ how you prove you understand them.
 **Guided questions**
 
 1. Pick **three** items from the OWASP IoT Top 10. For each, give a real-world example
-   and name the part of our architecture (Week 1 lecture, section 9) that defends against it.
+   and name the part of our architecture (Module 1 lesson, section 9) that defends against it.
 2. In your own words, why did Mirai succeed? Which of our design principles would have
    stopped it?
 3. NIST IR 8259A lists six device cybersecurity capabilities. Match each one to
@@ -47,10 +52,10 @@ how you prove you understand them.
 **Guided questions**
 
 4. Explain the difference between a **public key** and a **private key** using an
-   analogy that is *not* the padlock analogy from the lecture.
+   analogy that is *not* the padlock analogy from the lesson.
 5. What does a **CSR** contain? Why is it safe to send a CSR over the network?
 6. Draw (as a Mermaid diagram, ASCII art, or on paper and photographed) the chain of trust from our
-   lecture: root → intermediate → device. Label which one is kept offline and why.
+   lesson: root → intermediate → device. Label which one is kept offline and why.
 7. In normal TLS, which side proves its identity? In mutual TLS? Why is mutual TLS
    better than a password for 2,000 sensors?
 8. Our device certificates expire after 90 days. Give one advantage and one
@@ -98,21 +103,21 @@ how you prove you understand them.
 15. Open certificate #4985. What is its **sunset date**? What is the overall security
     level? Find the link to the Security Policy. Why would you have to follow it?
 16. Our Raspberry Pi 4 devices use the 140-2 module and our management station uses the
-    140-3 module. Explain why that is acceptable for a classroom but would need to
+    140-3 module. Explain why that is acceptable for a home learning lab but would need to
     change for a new government deployment.
 
 ---
 
-## Part E — The tools we will use (preview for Weeks 2–4)
+## Part E — The tools we will use (preview for Modules 2–4)
 
 Skim these; you will use them soon.
 
 | Resource | Why |
 |----------|-----|
-| Raspberry Pi OS documentation — <https://www.raspberrypi.com/documentation/computers/os.html> | The device operating system (Week 3) |
+| Raspberry Pi OS documentation — <https://www.raspberrypi.com/documentation/computers/os.html> | The device operating system (Module 3) |
 | Raspberry Pi processors — <https://www.raspberrypi.com/documentation/computers/processors.html> | What is inside a Pi 4 (BCM2711) versus a Pi 5 (BCM2712) |
 | Raspberry Pi security architecture — <https://www.raspberrypi.com/documentation/security/security-architecture.html> | Secure boot and disk encryption on Pi hardware |
-| Podman documentation — <https://docs.podman.io/en/latest/> | The container engine for the management station (Week 2) |
+| Podman documentation — <https://docs.podman.io/en/latest/> | The container engine for the management station (Module 2) |
 | Podman Quadlet (systemd units for containers) — <https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html> | How our container starts automatically at boot |
 | OpenSSH certificate format — <https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.certkeys> | How SSH certificates work (used for admin access) |
 
@@ -127,11 +132,11 @@ Skim these; you will use them soon.
 
 Answer in a short paragraph each:
 
-- What was the most surprising thing you learned this week?
-- Which concept feels least clear right now? Write one specific question you want
-  answered in Week 2.
+- What was the most surprising thing you learned this module?
+- Which concept feels least clear right now? Write one specific question, and check
+  whether Module 2 answers it.
 - If you were in charge of 2,000 IoT devices for a hospital, which **one** security
-  principle from the lecture would you never compromise on, and why?
+  principle from the lesson would you never compromise on, and why?
 
 ---
 

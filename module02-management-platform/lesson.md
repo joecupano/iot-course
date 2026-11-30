@@ -1,6 +1,6 @@
-# Week 2 Lecture — Inside the IoT Management Platform
+# Module 2 Lesson — Inside the IoT Management Platform
 
-> **Goal for this week:** understand every moving part of the management station, where
+> **Goal for this module:** understand every moving part of the management station, where
 > its data lives, and the workflows it supports, so that when you build it in the lab
 > nothing is magic.
 
@@ -10,7 +10,7 @@
 
 ```mermaid
 flowchart TB
-  subgraph HOST["MANAGEMENT STATION (dedicated Ubuntu 24.04 VM)"]
+  subgraph HOST["MANAGEMENT STATION (Ubuntu 24.04 Server VM)"]
     SVC["sshd (admins log in here)<br/>nftables firewall<br/>chrony (time for devices)"]
     WRAP["/usr/local/sbin/iotctl<br/>the admin command (a wrapper)"]
     STATE[("/srv/iot/state<br/>PERMANENT DATA: keys, CA database, tokens<br/>(trusted host storage)")]
@@ -34,21 +34,25 @@ flowchart TB
 
 ### Why a dedicated VM?
 
-The management station is a **virtual machine that does nothing else**. The physical
-server underneath may run other workloads, but they never share an operating system
-with our certificate authority.
+The management station is a **virtual machine that does nothing else**. In your home lab
+it runs on your own computer, next to your browser and everything else you use. In a
+company it would run on a server alongside other workloads. Either way, those other
+programs never share an operating system with our certificate authority.
 
 - **Its own kernel.** A container uses the kernel of whatever it runs on. In a VM we can
   switch on FIPS mode for *this* machine without forcing it on the physical server.
-- **A stronger wall around the keys.** The CA keys sit on the VM's own disk. Another
-  workload that gets root on the physical server still has to break out through the
-  hypervisor (or read an encrypted disk) to reach them.
+- **A stronger wall around the keys.** The CA keys sit on the VM's own disk. Malware
+  on your computer (or another workload on a company server) still has to get through
+  the hypervisor, or read the VM's disk file, to reach them.
 - **Its own firewall.** Our firewall rules can control the whole machine, because no
   other service depends on them.
 - **Its own network cards.** A VM can have one virtual network card on the admin
   network and another on the IoT network, without extra hardware.
+- **Snapshots.** You can save the whole VM before a risky step and roll back in seconds.
+  (Remember that a snapshot also contains the CA keys: protect it like the VM itself.)
 
-In this course "the host" means this VM.
+In this course "the host" means this VM, **not** the computer it runs on. To keep the
+two apart, we call your physical computer "your computer".
 
 ### Why split host and container?
 
@@ -62,7 +66,7 @@ In this course "the host" means this VM.
 **Why a container at all?**
 
 - **Repeatable:** the same `Containerfile` builds the same system every time, on any
-  student's server.
+  learner's server.
 - **Sealed:** the container's root filesystem is **read-only**. Even if an attacker got
   in, they could not change its programs.
 - **Swappable:** changing the FIPS module, or upgrading, means building a new image.
@@ -256,10 +260,10 @@ CSR on the way.
         device-id   enroll-token   root_ca.crt   ssh_user_ca.pub   broker.conf
 ```
 
-The bundle goes onto the device's SD card (Week 4). The token is a **secret**: treat the
+The bundle goes onto the device's SD card (Module 4). The token is a **secret**: treat the
 bundle like a house key.
 
-### Workflow D — First-time registration (Week 4 in detail)
+### Workflow D — First-time registration (Module 4 in detail)
 
 ```mermaid
 sequenceDiagram
@@ -302,7 +306,7 @@ answers on `devices/<id>/renew/cert`.
 | You want to… | Command | What you get |
 |--------------|---------|--------------|
 | Watch or command devices over MQTT | `sudo iotctl add-operator` | `~/.iot/operator.key/.crt` (key made on the host by *you*; only the CSR enters the container) |
-| SSH into a device (later weeks, through the MQTT tunnel) | `sudo iotctl ssh-cert` | `~/.ssh/id_ecdsa_iot-cert.pub`, valid **8 hours** |
+| SSH into a device (later modules, through the MQTT tunnel) | `sudo iotctl ssh-cert` | `~/.ssh/id_ecdsa_iot-cert.pub`, valid **8 hours** |
 | Trust device SSH host certificates | `sudo iotctl known-hosts` | An `@cert-authority dev-*` line for `~/.ssh/known_hosts` |
 
 ---
@@ -324,14 +328,20 @@ These are great examples of how compliance shapes engineering:
 
 ---
 
-## 9. Classroom compromises (know the difference!)
+## 9. Home-lab compromises (know the difference!)
 
-| In class we… | In production you would… |
-|--------------|--------------------------|
+| In this course you… | In production you would… |
+|---------------------|--------------------------|
 | Set `ALLOW_NON_FIPS_HOST=1` (your VM runs the standard kernel, not in FIPS mode) | Run the dedicated VM in FIPS mode (FIPS kernel + crypto policy) |
+| Run the VM on your everyday computer | Run it on a dedicated hypervisor in a locked server room |
 | Run the "offline" root ceremony on the same VM with `--network none` | Use a truly air-gapped computer and store the root key in a safe |
-| Often give the VM one network card for both admin and IoT traffic | Give the VM two virtual network cards on separate admin and IoT networks |
+| Give the VM one network card, bridged to your home network, for both admin and IoT traffic | Give the VM two virtual network cards on separate admin and IoT networks (VLANs) |
 | Keep CA keys as files | Keep CA keys in a hardware security module or token |
+
+> **Going further:** Ubuntu Pro is free for personal use on a small number of machines
+> and includes Ubuntu's FIPS packages. If you want to remove the first compromise, see
+> <https://ubuntu.com/pro> (do this only after you have finished the course once; it
+> changes the VM's kernel).
 
 ---
 

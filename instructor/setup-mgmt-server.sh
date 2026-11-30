@@ -2,22 +2,22 @@
 # =============================================================================
 # setup-mgmt-server.sh — Build the INSTRUCTOR's own IoT management server.
 #
-# Runs on a dedicated Ubuntu 24.04 VM that belongs to the instructor (not a
-# student VM, not shared with class activities). It performs the whole Week 2
+# Runs on a dedicated Ubuntu 24.04 VM that belongs to the course author (not a
+# VM used to rehearse the learner labs). It performs the whole Module 2
 # lab unattended except for the root-key passphrase and the signing prompt:
 #
 #   1. instructor/platform/host/host-setup.sh
 #                                    host hardening, podman build, Quadlet,
 #                                    admin accounts, chrony, nftables
 #   2. root CA ceremony              instructor's OWN root CA, created with the
-#                                    same image and offline-root script students
+#                                    same image and offline-root script learners
 #                                    use, in a container with --network none
 #   3. iotctl import-ca              intermediate imported; container goes live
 #
 # Stand-alone: the management platform code is the instructor's own copy in
-# instructor/platform/ (no files are shared with the class tree), so lesson
-# changes can be developed here without affecting student material. Separation
-# from class activities also comes from: a separate VM, a distinct broker name,
+# instructor/platform/ (no files are shared with the learner tree), so lesson
+# changes can be developed here without affecting learner material. Separation
+# from learner setups also comes from: a separate VM, a distinct broker name,
 # a separate root CA, and narrow ADMIN_NET / IOT_NET ranges.
 #
 # Safe to re-run: host-setup.sh is idempotent, an existing root CA is reused,
@@ -76,18 +76,18 @@ INT=$STATE/ca/intermediate
 [[ ${ID:-} == ubuntu && ${VERSION_ID:-} == 24.04 ]] \
   || warn "this is $PRETTY_NAME — the course is written and tested for Ubuntu 24.04"
 if [[ $BROKER_FQDN == mgmt.iot.lan ]]; then
-  warn "BROKER_FQDN is the classroom default (mgmt.iot.lan). Use a distinct name such as"
+  warn "BROKER_FQDN is the course default learners use (mgmt.iot.lan). Use a distinct name such as"
   warn "mgmt-instructor.iot.lan so your devices, logs and certificates are never confused"
-  warn "with a student's. Continuing in 10 s (Ctrl-C to stop)."
+  warn "with a learner-style setup. Continuing in 10 s (Ctrl-C to stop)."
   sleep 10
 fi
 [[ $ROOT_CA_DIR == /* ]] || die "ROOT_CA_DIR must be an absolute path"
 if [[ -z ${ADMIN_NET:-} || -z ${IOT_NET:-} ]]; then
   warn "ADMIN_NET and/or IOT_NET not set: they default to the whole subnet of each NIC,"
-  warn "which in a classroom usually includes the students. Set them to keep this server private."
+  warn "which includes every machine on that network. Set them to keep this server private."
 fi
 
-# ------------------------------------------- 1. host + container (Week 2)
+# ------------------------------------------- 1. host + container (Module 2)
 log "Step 1/3 — host hardening and container build (instructor/platform/host/host-setup.sh)"
 log "The 'HOST READY' text printed by host-setup.sh is informational; this script"
 log "continues with the root ceremony for you."

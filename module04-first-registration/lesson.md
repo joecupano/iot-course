@@ -1,6 +1,6 @@
-# Week 4 Lecture — First-Time Registration: Building Trust Step by Step
+# Module 4 Lesson — First-Time Registration: Building Trust Step by Step
 
-> **Goal for this week:** follow a brand-new device from power-on to "trusted member of
+> **Goal for this module:** follow a brand-new device from power-on to "trusted member of
 > the fleet", and understand exactly what `iot-firstboot.sh` and the registrar do at each
 > step, *and why*.
 
@@ -59,7 +59,7 @@ sequenceDiagram
   Note over D: write /etc/iot/enrolled<br/>disable iot-enroll.service
 ```
 
-The rest of this lecture explains each numbered step.
+The rest of this lesson explains each numbered step.
 
 ---
 
@@ -94,7 +94,7 @@ validates what it reads:
 
 ```
 127.0.1.1     dev-4a7c19e2          ← the clone gets its own hostname
-10.20.5.31    mgmt-jsmith.iot.lab   ← how to find the broker without DNS
+192.168.1.50  mgmt.iot.lan          ← how to find the broker without DNS
 ```
 
 The broker's **name** matters because TLS checks that the certificate was issued for the
@@ -283,7 +283,7 @@ service is skipped because `/etc/iot/enrolled` exists.
 
 | Party | Module | Standard |
 |-------|--------|----------|
-| Raspberry Pi 4 | OpenSSL FIPS Provider 3.0.9 | FIPS 140-2 (historical; classroom) |
+| Raspberry Pi 4 | OpenSSL FIPS Provider 3.0.9 | FIPS 140-2 (historical; used here for learning) |
 | Management container | OpenSSL FIPS Provider 3.1.2 | FIPS 140-3 |
 | Raspberry Pi 5 (future) | OpenSSL FIPS Provider 3.1.2 | FIPS 140-3 |
 
@@ -291,7 +291,7 @@ The two sides agree on algorithms both modules approve: **TLS 1.3 with AES-GCM**
 **ECDHE on P-256**, **ECDSA P-256 with SHA-256** signatures.
 
 **Upgrading devices to FIPS 140-3 (Pi 5)** uses the *same* script and the *same*
-management station. In Week 3, build `openssl-3.1.2` instead of `3.0.9` (hash
+management station. In Module 3, build `openssl-3.1.2` instead of `3.0.9` (hash
 `a0ce69b8b97ea6a35b96875235aa453b966ba3cba8af2de23657d8b6767d6539`) and write `3.1.2`
 into `/etc/iot/fips.version`. Nothing else changes.
 

@@ -37,7 +37,7 @@ SSH_DIR="${SSH_DIR:-/etc/ssh}"
 HOSTS_FILE="${HOSTS_FILE:-/etc/hosts}"
 MODULESDIR="$(OPENSSL_CONF=/dev/null openssl version -m | sed -E 's/.*"(.*)"/\1/')"
 FIPS_SO="${FIPS_SO:-$MODULESDIR/fips.so}"
-FIPS_CNF="$IOT_DIR/openssl-fips.cnf"          # installed in week 3
+FIPS_CNF="$IOT_DIR/openssl-fips.cnf"          # installed in Module 3
 FIPS_MODULE_CNF="$IOT_DIR/fipsmodule.cnf"     # regenerated every boot
 ENROLL_PORT=8884
 MQTT_PORT=8883
