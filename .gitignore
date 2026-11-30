@@ -3,6 +3,10 @@ CLAUDE.md
 
 # Student/instructor working files — never commit
 iot-host.conf
+instructor-server.conf
+instructor-device.conf
+instructor/work/
+instructor/out/
 admin-keys/
 iot-bundles/
 root-ca/

@@ -1,0 +1,15 @@
+[Unit]
+Description=IoT first-time registration with the management server
+Requires=iot-identity.service
+After=iot-identity.service network-online.target
+Wants=network-online.target
+ConditionPathExists=!/etc/iot/enrolled
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/iot-firstboot.sh enroll
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

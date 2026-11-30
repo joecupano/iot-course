@@ -1,0 +1,58 @@
+# IoT management broker — FIPS build. TLS is provided by OpenSSL running the
+# FIPS provider only (see /etc/ssl/openssl-fips.cnf).
+per_listener_settings true
+user mosquitto
+persistence true
+persistence_location /var/lib/iot/mosquitto/
+max_packet_size 65536
+
+log_dest stdout
+log_type error
+log_type warning
+log_type notice
+log_type information
+connection_messages true
+log_timestamp true
+log_timestamp_format %Y-%m-%dT%H:%M:%S
+
+# --- Door 1: enrollment. Server-authenticated TLS. Clients are anonymous; the
+#     one-time token is proven inside the request (HMAC-SHA-256), verified by the
+#     registrar, so no password hashing happens in the broker.
+listener 8884 @BROKER_IP@
+certfile /var/lib/iot/broker/broker_fullchain.pem
+keyfile /var/lib/iot/broker/broker.key
+tls_version tlsv1.2
+ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256
+ciphers_tls1.3 TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256
+allow_anonymous true
+acl_file /etc/mosquitto/enroll_acl
+max_connections 64
+
+# --- Door 2: device operations (mutual TLS, certificate CN = username).
+listener 8883 @BROKER_IP@
+certfile /var/lib/iot/broker/broker_fullchain.pem
+keyfile /var/lib/iot/broker/broker.key
+tls_version tlsv1.2
+ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256
+ciphers_tls1.3 TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256
+cafile /var/lib/iot/ca/ca_chain.crt
+require_certificate true
+use_identity_as_username true
+crlfile /var/lib/iot/ca/devices.crl
+allow_anonymous false
+acl_file /var/lib/iot/broker/device_acl
+
+# --- Door 3: registrar and operators (mutual TLS). Published on the host's
+#     127.0.0.1 only (container uses host networking).
+listener 8885 127.0.0.1
+certfile /var/lib/iot/broker/broker_fullchain.pem
+keyfile /var/lib/iot/broker/broker.key
+tls_version tlsv1.2
+ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256
+ciphers_tls1.3 TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256
+cafile /var/lib/iot/ca/ca_chain.crt
+require_certificate true
+use_identity_as_username true
+crlfile /var/lib/iot/ca/devices.crl
+allow_anonymous false
+acl_file /var/lib/iot/broker/device_acl

@@ -1,0 +1,24 @@
+# /etc/iot/openssl-fips.cnf — FIPS-only OpenSSL for the IoT agent on the Pi.
+# Used ONLY by IoT processes (OPENSSL_CONF=/etc/iot/openssl-fips.cnf); the rest
+# of Raspberry Pi OS keeps its normal OpenSSL configuration.
+#  * fips provider : the validated module — the only one doing cryptography
+#  * base provider : key encoders/decoders only (PEM/DER), no cryptography
+#  * the default provider is never loaded, so MD5, ChaCha20, Ed25519... fail
+config_diagnostics = 1
+openssl_conf = openssl_init
+
+.include /etc/iot/fipsmodule.cnf
+
+[openssl_init]
+providers = provider_sect
+alg_section = algorithm_sect
+
+[provider_sect]
+fips = fips_sect
+base = base_sect
+
+[base_sect]
+activate = 1
+
+[algorithm_sect]
+default_properties = fips=yes

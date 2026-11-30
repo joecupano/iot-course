@@ -1,0 +1,15 @@
+# Operations listeners (8883, 8885). %u = certificate CN.
+pattern write devices/%u/telemetry
+pattern write devices/%u/status
+pattern write devices/%u/renew/csr
+pattern read  devices/%u/renew/cert
+pattern read  cmd/%u/#
+pattern read  tunnel/%u/+/ctl
+pattern read  tunnel/%u/+/to-device
+pattern write tunnel/%u/+/from-device
+
+user registrar
+topic readwrite enroll/#
+topic readwrite devices/+/renew/#
+
+# Operator blocks (user op-<admin>) are appended by: iotctl add-operator

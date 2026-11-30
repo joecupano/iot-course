@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# offline-root — root CA operations, run on the OFFLINE (air-gapped) machine
+# from the SAME image so the root key is also generated and used inside the
+# FIPS module:
+#
+#   podman load -i iot-mgmt-fips.tar          # image carried over on media
+#   podman run --rm -it --network none --entrypoint /usr/local/sbin/offline-root \
+#     -v "$PWD/root-ca:/root-ca:Z" localhost/iot-mgmt:fips-3.1.2 init
+#   podman run --rm -it --network none --entrypoint /usr/local/sbin/offline-root \
+#     -v "$PWD/root-ca:/root-ca:Z" localhost/iot-mgmt:fips-3.1.2 sign /root-ca/intermediate.csr
+set -Eeuo pipefail
+umask 077
+DIR=/root-ca
+MODULESDIR=$(OPENSSL_CONF=/dev/null openssl version -m | sed -E 's/.*"(.*)"/\1/')
+
+fips_up() {
+  install -d -m 0755 /run/fips
+  echo "$(cat /usr/local/lib/iot/fips.so.sha256)  $MODULESDIR/fips.so" | sha256sum -c --quiet
+  OPENSSL_CONF=/dev/null openssl fipsinstall -module "$MODULESDIR/fips.so" -out /run/fips/fipsmodule.cnf >/dev/null 2>&1 \
+    || { echo "FIPS self-tests failed" >&2; exit 1; }
+  export OPENSSL_CONF=/etc/ssl/openssl-fips.cnf
+  if printf x | openssl md5 >/dev/null 2>&1; then echo "not FIPS-only" >&2; exit 1; fi
+  echo "FIPS: OpenSSL FIPS Provider ${FIPS_PROVIDER_VERSION:-?} active (CMVP #${FIPS_CMVP_CERT:-?})"
+}
+
+cmd_init() {
+  [[ -e $DIR/root_ca.key ]] && { echo "$DIR/root_ca.key exists" >&2; exit 1; }
+  echo "Root key passphrase (min 12 chars; stored nowhere):"
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -aes256 -out "$DIR/root_ca.key"
+  chmod 0400 "$DIR/root_ca.key"
+  openssl req -x509 -new -key "$DIR/root_ca.key" -sha384 -days 7300 \
+    -subj "/O=IoT Lab/CN=IoT Root CA" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -addext "subjectKeyIdentifier=hash" -out "$DIR/root_ca.crt"
+  chmod 0444 "$DIR/root_ca.crt"
+  openssl x509 -in "$DIR/root_ca.crt" -noout -subject -enddate -fingerprint -sha256
+  echo "Keep $DIR/root_ca.key offline: two copies, separate safes."
+}
+
+cmd_sign() {
+  local csr=${1:?usage: sign <csr>}
+  openssl req -in "$csr" -noout -verify >/dev/null 2>&1 || { echo "CSR signature invalid" >&2; exit 1; }
+  echo "CSR: $(openssl req -in "$csr" -noout -subject)"
+  echo "CSR SHA-256 (compare with server log): $(openssl req -in "$csr" -outform DER | sha256sum | cut -d' ' -f1)"
+  read -r -p "Sign as IoT intermediate CA (5 years, pathlen 0)? [y/N] " a; [[ $a =~ ^[Yy]$ ]] || exit 1
+  local ext; ext=$(mktemp)
+  printf 'basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n' >"$ext"
+  openssl x509 -req -in "$csr" -CA "$DIR/root_ca.crt" -CAkey "$DIR/root_ca.key" \
+    -set_serial "0x$(openssl rand -hex 16)" -days 1825 -sha384 -extfile "$ext" -out "$DIR/intermediate.crt"
+  rm -f "$ext"; chmod 0444 "$DIR/intermediate.crt"
+  echo "Wrote $DIR/intermediate.crt — carry it and root_ca.crt to the host: sudo iotctl import-ca ..."
+}
+
+fips_up
+case "${1:-}" in
+  init) cmd_init;;
+  sign) shift; cmd_sign "$@";;
+  *) echo "usage: offline-root init | sign <csr>"; exit 1;;
+esac

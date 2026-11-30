@@ -23,11 +23,16 @@ iot-course/
 │   ├── Containerfile           two-stage build: validated FIPS provider → runtime
 │   ├── rootfs/                 entrypoint, iotctl, registrar, SSH CA, configs
 │   └── host/                   host-setup.sh, iotctl wrapper, iot-host.conf.example
-└── device/                     Raspberry Pi files provided to students
-    ├── iot-firstboot.sh        identity (every boot) + first-time registration
-    ├── iot-identity.service
-    ├── iot-enroll.service
-    └── openssl-fips.cnf        FIPS-only OpenSSL, scoped to the IoT agent
+├── device/                     Raspberry Pi files provided to students
+│   ├── iot-firstboot.sh        identity (every boot) + first-time registration
+│   ├── iot-identity.service
+│   ├── iot-enroll.service
+│   └── openssl-fips.cnf        FIPS-only OpenSSL, scoped to the IoT agent
+└── instructor/                 stand-alone instructor server + device image (not for students;
+    │                           carries its own copies of platform/ and device/)
+    ├── setup-mgmt-server.sh    Week 2 automated, with the instructor's own root CA
+    ├── build-device-image.sh   Week 3 golden image built offline (no Pi needed)
+    └── write-device-card.sh    flash image + place bundle on bootfs/iot/
 ```
 
 ## Cryptographic modules
@@ -53,6 +58,11 @@ station are unchanged.
 - Keyboard and monitor for the Pi (recommended for Week 4)
 
 ## Instructor preparation
+
+- **Lesson development:** build your own management server and device image, separate
+  from class activities, with the scripts in [`instructor/`](instructor/README.md).
+  Exclude that directory from the student package
+  (`tar --exclude=iot-course/instructor -czf iot-course.tar.gz iot-course`).
 
 - **Before Week 2:** create one dedicated Ubuntu 24.04 VM per student and confirm its
   console access works; decide the classroom

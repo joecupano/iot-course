@@ -1,0 +1,40 @@
+# instructor-server.conf — settings for instructor/setup-mgmt-server.sh
+#
+# This file is a superset of instructor/platform/host/iot-host.conf.example:
+# every key there works here and is passed straight through to host-setup.sh.
+# Copy to instructor-server.conf (git-ignored) and edit.
+
+# --- Identity: keep it visibly different from the classroom servers ----------
+BROKER_FQDN=mgmt-instructor.iot.lan   # classroom default is mgmt.iot.lan — do not reuse
+IOT_IF=eth0                           # NIC facing your development Pi(s)
+ADMIN_IF=eth0                         # NIC you SSH in on (may be the same NIC in a lab)
+ADMIN_KEYS_DIR=./admin-keys           # <username>.pub per admin (ssh-keygen -t ecdsa -b 384)
+
+# Narrow these so student devices and workstations cannot reach your server.
+# Defaults are the subnet of each interface, which in a classroom usually
+# includes every student — set them explicitly.
+#ADMIN_NET=10.20.5.10/32              # your workstation only
+#IOT_NET=10.30.99.0/24                # your bench network / VLAN for development Pis
+
+# --- Lab settings (same meaning as in iot-host.conf.example) -----------------
+NTP_SERVERS="time.nist.gov"
+CHRONY_LOCAL_FALLBACK=1               # serve time even if upstream NTP is blocked
+ALLOW_NON_FIPS_HOST=1                 # dev VM on a standard kernel; set 0 on a FIPS-mode VM
+SYSLOG_HOST=
+REQUIRE_APPROVAL=1                    # keep 1 so you rehearse the approval step students see
+TOKEN_TTL_DAYS=7
+DEVICE_CERT_DAYS=90
+OPERATOR_CERT_DAYS=30
+CRL_DAYS=30
+
+# --- FIPS module (default: FIPS 140-3, OpenSSL FIPS Provider 3.1.2, CMVP #4985) ---
+FIPS_PROVIDER_VERSION=3.1.2
+FIPS_SRC_SHA256=a0ce69b8b97ea6a35b96875235aa453b966ba3cba8af2de23657d8b6767d6539
+FIPS_CMVP_CERT=4985
+FIPS_STANDARD=140-3
+
+# --- Instructor-only settings (ignored by host-setup.sh) ---------------------
+# Where the instructor's root CA is created and kept. This is the instructor's
+# OWN root: devices and bundles from this server are never trusted by student
+# servers, and vice versa. Move this directory to offline media afterwards.
+ROOT_CA_DIR=/root/iot-instructor-root-ca

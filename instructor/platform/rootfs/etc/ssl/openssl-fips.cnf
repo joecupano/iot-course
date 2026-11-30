@@ -1,0 +1,25 @@
+# OpenSSL configuration for the IoT management container: FIPS-only.
+#  - The FIPS provider (validated module, version pinned at image build) is the
+#    ONLY provider that performs cryptography. The 'default' provider is never
+#    activated, so non-approved algorithms (MD5, Ed25519, ChaCha20...) fail closed.
+#  - The 'base' provider supplies only key encoders/decoders (PEM/DER), no crypto.
+#  - /run/fips/fipsmodule.cnf is generated at every container start by
+#    `openssl fipsinstall`, which re-runs the module's integrity check and KATs.
+config_diagnostics = 1
+openssl_conf = openssl_init
+
+.include /run/fips/fipsmodule.cnf
+
+[openssl_init]
+providers = provider_sect
+alg_section = algorithm_sect
+
+[provider_sect]
+fips = fips_sect
+base = base_sect
+
+[base_sect]
+activate = 1
+
+[algorithm_sect]
+default_properties = fips=yes

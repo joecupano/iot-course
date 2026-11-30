@@ -1,0 +1,39 @@
+# instructor-device.conf — settings for instructor/build-device-image.sh
+# Copy to instructor-device.conf (git-ignored) and edit.
+
+# --- Base OS: Raspberry Pi OS Lite (64-bit) ---------------------------------
+# Either a download URL or a local file (.img or .img.xz). Pin the SHA-256 from
+# https://www.raspberrypi.com/software/operating-systems/ — if it is left empty
+# for a URL, the script fetches <URL>.sha256 from the same server and warns.
+PIOS_IMAGE_URL=https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2024-11-19/2024-11-19-raspios-bookworm-arm64-lite.img.xz
+PIOS_IMAGE_SHA256=
+#PIOS_IMAGE_FILE=/srv/images/2024-11-19-raspios-bookworm-arm64-lite.img.xz
+APT_UPGRADE=1                       # 1 = apt full-upgrade inside the image (Week 3 Step 2)
+
+# --- FIPS module (default: FIPS 140-2, OpenSSL FIPS Provider 3.0.9, CMVP #4282) ---
+FIPS_PROVIDER_VERSION=3.0.9
+FIPS_SRC_SHA256=eb1ab04781474360f77c318ab89d8c5a03abc38e63d65a603cabbf1b00a1dc90
+FIPS_CMVP_CERT=4282
+FIPS_STANDARD=140-2
+# Pi 5 / FIPS 140-3 instead:
+# FIPS_PROVIDER_VERSION=3.1.2
+# FIPS_SRC_SHA256=a0ce69b8b97ea6a35b96875235aa453b966ba3cba8af2de23657d8b6767d6539
+# FIPS_CMVP_CERT=4985
+# FIPS_STANDARD=140-3
+#
+# Optional: a fips.so already built on a real Pi with the unmodified source
+# (`./Configure enable-fips && make`). Skips the slow emulated build.
+#FIPS_SO_PREBUILT=/path/to/fips.so
+
+# --- Access before registration ---------------------------------------------
+INSTRUCTOR_USER=instructor          # your login on the Pi (key only, passwordless sudo)
+INSTRUCTOR_PUBKEY=~/.ssh/id_ecdsa.pub
+LAB_NET=10.30.99.0/24               # who may SSH to the Pi before it registers
+
+# --- Output ----------------------------------------------------------------
+#IMAGE_NAME=instructor-pi4-20261129   # default: instructor-pi4-<today>
+WORK_DIR=./work                     # downloads, FIPS build tree, scratch (reused between runs)
+OUT_DIR=./out                       # finished .img, .sha256, IMAGE-INFO.txt
+IMAGE_GROW_MB=2048                  # extra room for apt upgrade and build tools
+COMPRESS=0                          # 1 = also write <image>.img.xz
+#BUILD_JOBS=8                       # make -j for the FIPS build (default: nproc)
